@@ -5,11 +5,22 @@
 {% block content %}
     <h2>Products</h2>
 
+    <form action="{{ url_for('home') }}" method="get">
+        <input type="text" name="q" placeholder="Search products" value="{{ query }}">
+        <button type="submit">Search</button>
+        {% if query %}
+            <a href="{{ url_for('home') }}">Clear</a>
+        {% endif %}
+    </form>
+
     {% if products %}
         <ul>
             {% for product in products %}
                 <li>
-                    <strong>{{ product["name"] }}</strong> - {{ product["price_cents"] | money }}
+                    <a href="{{ url_for('product_detail', product_id=product['id']) }}">
+                        <strong>{{ product["name"] }}</strong>
+                    </a>
+                    - {{ product["price_cents"] | money }}
                     <br>{{ product["description"] }}
                     <br>
                     {% if product["stock"] > 0 %}
@@ -21,6 +32,10 @@
             {% endfor %}
         </ul>
     {% else %}
-        <p>No products yet.</p>
+        {% if query %}
+            <p>No products found.</p>
+        {% else %}
+            <p>No products yet.</p>
+        {% endif %}
     {% endif %}
 {% endblock %}

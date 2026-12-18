@@ -1,6 +1,6 @@
 import sqlite3
 
-from flask import Flask, render_template
+from flask import Flask, abort, render_template, request
 
 app = Flask(__name__)
 
@@ -55,12 +55,33 @@ def money(cents):
 
 @app.route("/")
 def home():
+    query = request.args.get("q", "").strip()
     connection = get_connection()
-    products = connection.execute(
-        "SELECT id, name, description, price_cents, stock FROM products ORDER BY id"
-    ).fetchall()
+    if query:
+        products = connection.execute(
+            "SELECT id, name, description, price_cents, stock FROM products "
+            "WHERE name LIKE ? ORDER BY id",
+            ("%" + query + "%",),
+        ).fetchall()
+    else:
+        products = connection.execute(
+            "SELECT id, name, description, price_cents, stock FROM products ORDER BY id"
+        ).fetchall()
     connection.close()
-    return render_template("index.html", products=products)
+    return render_template("index.html", products=products, query=query)
+
+
+@app.route("/product/<int:product_id>")
+def product_detail(product_id):
+    connection = get_connection()
+    product = connection.execute(
+        "SELECT id, name, description, price_cents, stock FROM products WHERE id = ?",
+        (product_id,),
+    ).fetchone()
+    connection.close()
+    if product is None:
+        abort(404)
+    return render_template("product.html", product=product)
 
 
 if __name__ == "__main__":
