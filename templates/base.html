@@ -4,7 +4,11 @@
     <title>{% block title %}Online Store{% endblock %}</title>
 </head>
 <body>
-    <h1><a href="/">Online Store</a></h1>
+    <h1><a href="{{ url_for('home') }}">Online Store</a></h1>
+    <p>
+        <a href="{{ url_for('home') }}">Products</a> |
+        <a href="{{ url_for('view_cart') }}">Cart ({{ cart_count }})</a>
+    </p>
     <hr>
 
     {% block content %}{% endblock %}

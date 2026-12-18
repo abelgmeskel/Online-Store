@@ -11,6 +11,9 @@
 
     {% if product["stock"] > 0 %}
         <p>{{ product["stock"] }} in stock</p>
+        <form action="{{ url_for('add_to_cart', product_id=product['id']) }}" method="post">
+            <button type="submit">Add to cart</button>
+        </form>
     {% else %}
         <p>Out of stock</p>
     {% endif %}
