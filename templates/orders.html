@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}My orders - Online Store{% endblock %}
+
+{% block content %}
+    <h2>My orders</h2>
+
+    {% if orders %}
+        <table border="1" cellpadding="6">
+            <tr>
+                <th>Order</th>
+                <th>Date (UTC)</th>
+                <th>Items</th>
+                <th>Total</th>
+                <th></th>
+            </tr>
+            {% for order in orders %}
+                <tr>
+                    <td>{{ order["id"] }}</td>
+                    <td>{{ order["created_at"] }}</td>
+                    <td>{{ order["item_count"] }}</td>
+                    <td>{{ order["total_cents"] | money }}</td>
+                    <td><a href="{{ url_for('order_detail', order_id=order['id']) }}">View</a></td>
+                </tr>
+            {% endfor %}
+        </table>
+    {% else %}
+        <p>You haven't placed any orders yet.</p>
+    {% endif %}
+
+    <p><a href="{{ url_for('home') }}">Continue shopping</a></p>
+{% endblock %}

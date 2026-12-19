@@ -319,6 +319,27 @@ def checkout():
     return redirect(url_for("order_detail", order_id=order_id))
 
 
+@app.route("/orders")
+def order_history():
+    user = get_current_user()
+    if user is None:
+        return redirect(url_for("login"))
+
+    connection = get_connection()
+    orders = connection.execute(
+        "SELECT o.id, o.total_cents, o.created_at, "
+        "COALESCE(SUM(oi.quantity), 0) AS item_count "
+        "FROM orders o "
+        "LEFT JOIN order_items oi ON oi.order_id = o.id "
+        "WHERE o.user_id = ? "
+        "GROUP BY o.id "
+        "ORDER BY o.id DESC",
+        (user["id"],),
+    ).fetchall()
+    connection.close()
+    return render_template("orders.html", orders=orders)
+
+
 @app.route("/orders/<int:order_id>")
 def order_detail(order_id):
     user = get_current_user()
