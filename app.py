@@ -11,6 +11,8 @@ from flask import (
     url_for,
 )
 
+from werkzeug.security import check_password_hash, generate_password_hash
+
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-only-secret-change-me")
 
@@ -27,12 +29,10 @@ def init_db():
     connection = get_connection()
     connection.execute(
         """
-        CREATE TABLE IF NOT EXISTS products (
+        CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            description TEXT NOT NULL,
-            price_cents INTEGER NOT NULL,
-            stock INTEGER NOT NULL
+            email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL
         )
         """
     )
@@ -70,6 +70,23 @@ def get_cart():
 @app.context_processor
 def inject_cart_count():
     return {"cart_count": sum(get_cart().values())}
+
+
+def get_current_user():
+    user_id = session.get("user_id")
+    if user_id is None:
+        return None
+    connection = get_connection()
+    user = connection.execute(
+        "SELECT id, email FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+    connection.close()
+    return user
+
+
+@app.context_processor
+def inject_current_user():
+    return {"current_user": get_current_user()}
 
 
 @app.route("/")
@@ -158,6 +175,65 @@ def remove_from_cart(product_id):
     cart.pop(str(product_id), None)
     session["cart"] = cart
     return redirect(url_for("view_cart"))
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    error = None
+    if request.method == "POST":
+        email = request.form["email"].strip().lower()
+        password = request.form["password"]
+        confirm = request.form["confirm"]
+
+        if "@" not in email or len(email) < 3:
+            error = "Please enter a valid email address."
+        elif len(password) < 8:
+            error = "Password must be at least 8 characters."
+        elif password != confirm:
+            error = "Passwords do not match."
+        else:
+            connection = get_connection()
+            try:
+                cursor = connection.execute(
+                    "INSERT INTO users (email, password_hash) VALUES (?, ?)",
+                    (email, generate_password_hash(password)),
+                )
+                connection.commit()
+                session["user_id"] = cursor.lastrowid
+                return redirect(url_for("home"))
+            except sqlite3.IntegrityError:
+                error = "An account with that email already exists."
+            finally:
+                connection.close()
+
+    return render_template("register.html", error=error)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    error = None
+    if request.method == "POST":
+        email = request.form["email"].strip().lower()
+        password = request.form["password"]
+
+        connection = get_connection()
+        user = connection.execute(
+            "SELECT id, password_hash FROM users WHERE email = ?", (email,)
+        ).fetchone()
+        connection.close()
+
+        if user is not None and check_password_hash(user["password_hash"], password):
+            session["user_id"] = user["id"]
+            return redirect(url_for("home"))
+        error = "Invalid email or password."
+
+    return render_template("login.html", error=error)
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.pop("user_id", None)
+    return redirect(url_for("home"))
 
 
 if __name__ == "__main__":
