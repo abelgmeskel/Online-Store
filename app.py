@@ -1,3 +1,6 @@
+from decimal import Decimal, InvalidOperation
+from functools import wraps
+
 import os
 import sqlite3
 
@@ -15,6 +18,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-only-secret-change-me")
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 DB_FILE = "store.db"
 
@@ -33,10 +37,18 @@ def init_db():
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             email TEXT NOT NULL UNIQUE,
-            password_hash TEXT NOT NULL
+            password_hash TEXT NOT NULL,
+            is_admin INTEGER NOT NULL DEFAULT 0
         )
         """
     )
+
+    user_columns = [row["name"] for row in connection.execute("PRAGMA table_info(users)")]
+    if "is_admin" not in user_columns:
+        connection.execute(
+            "ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0"
+        )
+    
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS orders (
@@ -104,7 +116,7 @@ def get_current_user():
         return None
     connection = get_connection()
     user = connection.execute(
-        "SELECT id, email FROM users WHERE id = ?", (user_id,)
+        "SELECT id, email, is_admin FROM users WHERE id = ?", (user_id,)
     ).fetchone()
     connection.close()
     return user
@@ -113,6 +125,37 @@ def get_current_user():
 @app.context_processor
 def inject_current_user():
     return {"current_user": get_current_user()}
+
+def parse_price_to_cents(text):
+    try:
+        price = Decimal(text.strip())
+        if price < 0 or price > Decimal("1000000"):
+            return None
+        if price != price.quantize(Decimal("0.01")):
+            return None
+        return int(price * 100)
+    except InvalidOperation:
+        return None
+
+
+def parse_stock(text):
+    text = text.strip()
+    if text.isascii() and text.isdigit() and len(text) <= 6:
+        return int(text)
+    return None
+
+
+def admin_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        user = get_current_user()
+        if user is None:
+            return redirect(url_for("login"))
+        if not user["is_admin"]:
+            abort(403)
+        return view(*args, **kwargs)
+
+    return wrapped
 
 
 @app.route("/")
@@ -362,6 +405,97 @@ def order_detail(order_id):
     ).fetchall()
     connection.close()
     return render_template("order.html", order=order, items=items)
+
+@app.route("/admin", methods=["GET", "POST"])
+@admin_required
+def admin_products():
+    error = None
+    form = {}
+
+    if request.method == "POST":
+        form = request.form
+        name = request.form["name"].strip()
+        description = request.form["description"].strip()
+        price_cents = parse_price_to_cents(request.form["price"])
+        stock = parse_stock(request.form["stock"])
+
+        if not name or not description:
+            error = "Name and description are required."
+        elif price_cents is None:
+            error = "Enter a valid price such as 4.99."
+        elif stock is None:
+            error = "Stock must be a whole number."
+        else:
+            connection = get_connection()
+            connection.execute(
+                "INSERT INTO products (name, description, price_cents, stock) "
+                "VALUES (?, ?, ?, ?)",
+                (name, description, price_cents, stock),
+            )
+            connection.commit()
+            connection.close()
+            return redirect(url_for("admin_products"))
+
+    connection = get_connection()
+    products = connection.execute(
+        "SELECT id, name, price_cents, stock FROM products ORDER BY id"
+    ).fetchall()
+    connection.close()
+    return render_template(
+        "admin_products.html", products=products, error=error, form=form
+    )
+
+
+@app.route("/admin/product/<int:product_id>", methods=["GET", "POST"])
+@admin_required
+def admin_edit_product(product_id):
+    connection = get_connection()
+    product = connection.execute(
+        "SELECT id, name, description, price_cents, stock FROM products WHERE id = ?",
+        (product_id,),
+    ).fetchone()
+    if product is None:
+        connection.close()
+        abort(404)
+
+    error = None
+    values = {
+        "name": product["name"],
+        "description": product["description"],
+        "price": "{:.2f}".format(product["price_cents"] / 100),
+        "stock": str(product["stock"]),
+    }
+
+    if request.method == "POST":
+        values = {
+            "name": request.form["name"].strip(),
+            "description": request.form["description"].strip(),
+            "price": request.form["price"].strip(),
+            "stock": request.form["stock"].strip(),
+        }
+        price_cents = parse_price_to_cents(values["price"])
+        stock = parse_stock(values["stock"])
+
+        if not values["name"] or not values["description"]:
+            error = "Name and description are required."
+        elif price_cents is None:
+            error = "Enter a valid price such as 4.99."
+        elif stock is None:
+            error = "Stock must be a whole number."
+        else:
+            connection.execute(
+                "UPDATE products SET name = ?, description = ?, price_cents = ?, "
+                "stock = ? WHERE id = ?",
+                (values["name"], values["description"], price_cents, stock, product_id),
+            )
+            connection.commit()
+            connection.close()
+            return redirect(url_for("admin_products"))
+
+    connection.close()
+    return render_template(
+        "admin_edit.html", product=product, values=values, error=error
+    )
 
 
 if __name__ == "__main__":

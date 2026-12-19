@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Edit {{ product["name"] }} - Online Store{% endblock %}
+
+{% block content %}
+    <p><a href="{{ url_for('admin_products') }}">Back to admin</a></p>
+
+    <h2>Edit product {{ product["id"] }}</h2>
+
+    {% if error %}
+        <p><strong>{{ error }}</strong></p>
+    {% endif %}
+
+    <form method="post">
+        <p>
+            <label>Name<br>
+            <input type="text" name="name" value="{{ values['name'] }}" required></label>
+        </p>
+        <p>
+            <label>Description<br>
+            <input type="text" name="description" value="{{ values['description'] }}" required></label>
+        </p>
+        <p>
+            <label>Price (for example 4.99)<br>
+            <input type="text" name="price" value="{{ values['price'] }}" required></label>
+        </p>
+        <p>
+            <label>Stock<br>
+            <input type="text" name="stock" value="{{ values['stock'] }}" required></label>
+        </p>
+        <button type="submit">Save changes</button>
+    </form>
+{% endblock %}
