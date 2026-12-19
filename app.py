@@ -22,6 +22,7 @@ DB_FILE = "store.db"
 def get_connection():
     connection = sqlite3.connect(DB_FILE)
     connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
 
@@ -33,6 +34,31 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             email TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            total_cents INTEGER NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users (id)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS order_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER NOT NULL,
+            product_id INTEGER NOT NULL,
+            product_name TEXT NOT NULL,
+            unit_price_cents INTEGER NOT NULL,
+            quantity INTEGER NOT NULL,
+            FOREIGN KEY (order_id) REFERENCES orders (id),
+            FOREIGN KEY (product_id) REFERENCES products (id)
         )
         """
     )
@@ -125,6 +151,7 @@ def view_cart():
     cart = get_cart()
     items = []
     total = 0
+    error = session.pop("cart_error", None)
 
     if cart:
         connection = get_connection()
@@ -147,7 +174,7 @@ def view_cart():
                 total += line_total
         connection.close()
 
-    return render_template("cart.html", items=items, total=total)
+    return render_template("cart.html", items=items, total=total, error=error)
 
 
 @app.route("/cart/add/<int:product_id>", methods=["POST"])
@@ -234,6 +261,86 @@ def login():
 def logout():
     session.pop("user_id", None)
     return redirect(url_for("home"))
+
+
+@app.route("/checkout", methods=["POST"])
+def checkout():
+    user = get_current_user()
+    if user is None:
+        return redirect(url_for("login"))
+
+    cart = get_cart()
+    if not cart:
+        return redirect(url_for("view_cart"))
+
+    connection = get_connection()
+    try:
+        with connection:
+            lines = []
+            total = 0
+            for key, quantity in cart.items():
+                product = connection.execute(
+                    "SELECT id, name, price_cents FROM products WHERE id = ?",
+                    (int(key),),
+                ).fetchone()
+                if product is None:
+                    raise ValueError("A product in your cart is no longer available.")
+
+                updated = connection.execute(
+                    "UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?",
+                    (quantity, product["id"], quantity),
+                )
+                if updated.rowcount == 0:
+                    raise ValueError("Not enough stock for " + product["name"] + ".")
+
+                lines.append(
+                    (product["id"], product["name"], product["price_cents"], quantity)
+                )
+                total += product["price_cents"] * quantity
+
+            cursor = connection.execute(
+                "INSERT INTO orders (user_id, total_cents) VALUES (?, ?)",
+                (user["id"], total),
+            )
+            order_id = cursor.lastrowid
+            connection.executemany(
+                "INSERT INTO order_items "
+                "(order_id, product_id, product_name, unit_price_cents, quantity) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [(order_id, *line) for line in lines],
+            )
+    except ValueError as error:
+        session["cart_error"] = str(error)
+        return redirect(url_for("view_cart"))
+    finally:
+        connection.close()
+
+    session.pop("cart", None)
+    return redirect(url_for("order_detail", order_id=order_id))
+
+
+@app.route("/orders/<int:order_id>")
+def order_detail(order_id):
+    user = get_current_user()
+    if user is None:
+        return redirect(url_for("login"))
+
+    connection = get_connection()
+    order = connection.execute(
+        "SELECT id, total_cents, created_at FROM orders WHERE id = ? AND user_id = ?",
+        (order_id, user["id"]),
+    ).fetchone()
+    if order is None:
+        connection.close()
+        abort(404)
+
+    items = connection.execute(
+        "SELECT product_name, unit_price_cents, quantity FROM order_items "
+        "WHERE order_id = ? ORDER BY id",
+        (order_id,),
+    ).fetchall()
+    connection.close()
+    return render_template("order.html", order=order, items=items)
 
 
 if __name__ == "__main__":

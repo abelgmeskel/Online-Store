@@ -5,6 +5,10 @@
 {% block content %}
     <h2>Your cart</h2>
 
+    {% if error %}
+        <p><strong>{{ error }}</strong></p>
+    {% endif %}
+
     {% if items %}
         <table border="1" cellpadding="6">
             <tr>
@@ -30,6 +34,14 @@
         </table>
 
         <p><strong>Total: {{ total | money }}</strong></p>
+
+        {% if current_user %}
+            <form action="{{ url_for('checkout') }}" method="post">
+                <button type="submit">Place order</button>
+            </form>
+        {% else %}
+            <p><a href="{{ url_for('login') }}">Log in</a> to place your order.</p>
+        {% endif %}
     {% else %}
         <p>Your cart is empty.</p>
     {% endif %}
