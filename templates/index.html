@@ -3,9 +3,9 @@
 {% block title %}Products - Online Store{% endblock %}
 
 {% block content %}
-    <h2>Products</h2>
+    <h1>Products</h1>
 
-    <form action="{{ url_for('home') }}" method="get">
+    <form action="{{ url_for('home') }}" method="get" class="search-form">
         <input type="text" name="q" placeholder="Search products" value="{{ query }}">
         <button type="submit">Search</button>
         {% if query %}
@@ -14,23 +14,22 @@
     </form>
 
     {% if products %}
-        <ul>
+        <div class="product-grid">
             {% for product in products %}
-                <li>
-                    <a href="{{ url_for('product_detail', product_id=product['id']) }}">
-                        <strong>{{ product["name"] }}</strong>
-                    </a>
-                    - {{ product["price_cents"] | money }}
-                    <br>{{ product["description"] }}
-                    <br>
+                <div class="card">
+                    <h3>
+                        <a href="{{ url_for('product_detail', product_id=product['id']) }}">{{ product["name"] }}</a>
+                    </h3>
+                    <p class="price">{{ product["price_cents"] | money }}</p>
+                    <p class="muted">{{ product["description"] }}</p>
                     {% if product["stock"] > 0 %}
-                        {{ product["stock"] }} in stock
+                        <p class="stock in-stock">{{ product["stock"] }} in stock</p>
                     {% else %}
-                        Out of stock
+                        <p class="stock out-of-stock">Out of stock</p>
                     {% endif %}
-                </li>
+                </div>
             {% endfor %}
-        </ul>
+        </div>
     {% else %}
         {% if query %}
             <p>No products found.</p>
