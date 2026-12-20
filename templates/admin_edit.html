@@ -28,6 +28,17 @@
             <label>Stock<br>
             <input type="text" name="stock" value="{{ values['stock'] }}" required></label>
         </p>
+        <p>
+            <label>Category<br>
+            <select name="category">
+                <option value="">No category</option>
+                {% for category in categories %}
+                    <option value="{{ category['id'] }}" {% if values['category'] == category['id']|string %}selected{% endif %}>
+                        {{ category["name"] }}
+                    </option>
+                {% endfor %}
+            </select></label>
+        </p>
         <button type="submit">Save changes</button>
     </form>
 {% endblock %}

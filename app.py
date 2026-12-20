@@ -199,6 +199,19 @@ def parse_stock(text):
     return None
 
 
+def parse_category(connection, text):
+    text = text.strip()
+    if text == "":
+        return True, None
+    if text.isascii() and text.isdigit() and len(text) <= 6:
+        row = connection.execute(
+            "SELECT id FROM categories WHERE id = ?", (int(text),)
+        ).fetchone()
+        if row is not None:
+            return True, row["id"]
+    return False, None
+
+
 def admin_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
@@ -483,9 +496,11 @@ def order_detail(order_id):
     connection.close()
     return render_template("order.html", order=order, items=items)
 
+
 @app.route("/admin", methods=["GET", "POST"])
 @admin_required
 def admin_products():
+    connection = get_connection()
     error = None
     form = {}
 
@@ -495,6 +510,9 @@ def admin_products():
         description = request.form["description"].strip()
         price_cents = parse_price_to_cents(request.form["price"])
         stock = parse_stock(request.form["stock"])
+        category_ok, category_id = parse_category(
+            connection, request.form.get("category", "")
+        )
 
         if not name or not description:
             error = "Name and description are required."
@@ -502,24 +520,33 @@ def admin_products():
             error = "Enter a valid price such as 4.99."
         elif stock is None:
             error = "Stock must be a whole number."
+        elif not category_ok:
+            error = "Choose a valid category."
         else:
-            connection = get_connection()
             connection.execute(
-                "INSERT INTO products (name, description, price_cents, stock) "
-                "VALUES (?, ?, ?, ?)",
-                (name, description, price_cents, stock),
+                "INSERT INTO products (name, description, price_cents, stock, category_id) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (name, description, price_cents, stock, category_id),
             )
             connection.commit()
             connection.close()
             return redirect(url_for("admin_products"))
 
-    connection = get_connection()
     products = connection.execute(
-        "SELECT id, name, price_cents, stock FROM products ORDER BY id"
+        "SELECT p.id, p.name, p.price_cents, p.stock, c.name AS category_name "
+        "FROM products p LEFT JOIN categories c ON c.id = p.category_id "
+        "ORDER BY p.id"
+    ).fetchall()
+    categories = connection.execute(
+        "SELECT id, name FROM categories ORDER BY name"
     ).fetchall()
     connection.close()
     return render_template(
-        "admin_products.html", products=products, error=error, form=form
+        "admin_products.html",
+        products=products,
+        categories=categories,
+        error=error,
+        form=form,
     )
 
 
@@ -528,7 +555,8 @@ def admin_products():
 def admin_edit_product(product_id):
     connection = get_connection()
     product = connection.execute(
-        "SELECT id, name, description, price_cents, stock FROM products WHERE id = ?",
+        "SELECT id, name, description, price_cents, stock, category_id "
+        "FROM products WHERE id = ?",
         (product_id,),
     ).fetchone()
     if product is None:
@@ -541,6 +569,7 @@ def admin_edit_product(product_id):
         "description": product["description"],
         "price": "{:.2f}".format(product["price_cents"] / 100),
         "stock": str(product["stock"]),
+        "category": "" if product["category_id"] is None else str(product["category_id"]),
     }
 
     if request.method == "POST":
@@ -549,9 +578,11 @@ def admin_edit_product(product_id):
             "description": request.form["description"].strip(),
             "price": request.form["price"].strip(),
             "stock": request.form["stock"].strip(),
+            "category": request.form.get("category", "").strip(),
         }
         price_cents = parse_price_to_cents(values["price"])
         stock = parse_stock(values["stock"])
+        category_ok, category_id = parse_category(connection, values["category"])
 
         if not values["name"] or not values["description"]:
             error = "Name and description are required."
@@ -559,19 +590,35 @@ def admin_edit_product(product_id):
             error = "Enter a valid price such as 4.99."
         elif stock is None:
             error = "Stock must be a whole number."
+        elif not category_ok:
+            error = "Choose a valid category."
         else:
             connection.execute(
                 "UPDATE products SET name = ?, description = ?, price_cents = ?, "
-                "stock = ? WHERE id = ?",
-                (values["name"], values["description"], price_cents, stock, product_id),
+                "stock = ?, category_id = ? WHERE id = ?",
+                (
+                    values["name"],
+                    values["description"],
+                    price_cents,
+                    stock,
+                    category_id,
+                    product_id,
+                ),
             )
             connection.commit()
             connection.close()
             return redirect(url_for("admin_products"))
 
+    categories = connection.execute(
+        "SELECT id, name FROM categories ORDER BY name"
+    ).fetchall()
     connection.close()
     return render_template(
-        "admin_edit.html", product=product, values=values, error=error
+        "admin_edit.html",
+        product=product,
+        values=values,
+        categories=categories,
+        error=error,
     )
 
 

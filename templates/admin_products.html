@@ -28,6 +28,17 @@
             <label>Stock<br>
             <input type="text" name="stock" value="{{ form.get('stock', '') }}" required></label>
         </p>
+        <p>
+            <label>Category<br>
+            <select name="category">
+                <option value="">No category</option>
+                {% for category in categories %}
+                    <option value="{{ category['id'] }}" {% if form.get('category') == category['id']|string %}selected{% endif %}>
+                        {{ category["name"] }}
+                    </option>
+                {% endfor %}
+            </select></label>
+        </p>
         <button type="submit">Add product</button>
     </form>
 
@@ -37,6 +48,7 @@
         <tr>
             <th>ID</th>
             <th>Name</th>
+            <th>Category</th>
             <th>Price</th>
             <th>Stock</th>
             <th></th>
@@ -45,6 +57,7 @@
             <tr>
                 <td>{{ product["id"] }}</td>
                 <td>{{ product["name"] }}</td>
+                <td>{{ product["category_name"] or "None" }}</td>
                 <td>{{ product["price_cents"] | money }}</td>
                 <td>{{ product["stock"] }}</td>
                 <td><a href="{{ url_for('admin_edit_product', product_id=product['id']) }}">Edit</a></td>
