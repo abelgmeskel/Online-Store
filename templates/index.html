@@ -25,6 +25,11 @@
         <div class="product-grid">
             {% for product in products %}
                 <div class="card">
+                    {% if product["image"] %}
+                        <img src="{{ url_for('static', filename='uploads/' ~ product['image']) }}" alt="{{ product['name'] }}" class="product-image">
+                    {% else %}
+                        <div class="product-image placeholder">No image</div>
+                    {% endif %}
                     <p class="category">{{ product["category_name"] or "Uncategorized" }}</p>
                     <h3>
                         <a href="{{ url_for('product_detail', product_id=product['id']) }}">{{ product["name"] }}</a>

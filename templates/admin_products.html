@@ -11,7 +11,7 @@
         <p><strong>{{ error }}</strong></p>
     {% endif %}
 
-    <form method="post">
+    <form method="post" enctype="multipart/form-data">
         <p>
             <label>Name<br>
             <input type="text" name="name" value="{{ form.get('name', '') }}" required></label>
@@ -38,6 +38,10 @@
                     </option>
                 {% endfor %}
             </select></label>
+        </p>
+        <p>
+            <label>Image (JPEG, PNG, or WebP, up to 2 MB)<br>
+            <input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label>
         </p>
         <button type="submit">Add product</button>
     </form>

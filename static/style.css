@@ -228,3 +228,31 @@ select {
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
+
+/* Product images */
+
+.product-image {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: 6px;
+    background: #eef1f5;
+    margin-bottom: 0.75rem;
+}
+
+.placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.detail-image {
+    max-width: 360px;
+}
+
+.thumb {
+    max-width: 160px;
+}

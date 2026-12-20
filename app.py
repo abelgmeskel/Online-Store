@@ -2,6 +2,7 @@ from decimal import Decimal, InvalidOperation
 from functools import wraps
 
 import os
+import secrets
 import sqlite3
 
 from flask import (
@@ -19,6 +20,16 @@ from werkzeug.security import check_password_hash, generate_password_hash
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-only-secret-change-me")
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
+
+UPLOAD_DIR = os.path.join(app.root_path, "static", "uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 DB_FILE = "store.db"
 
@@ -50,7 +61,8 @@ def init_db():
             description TEXT NOT NULL,
             price_cents INTEGER NOT NULL,
             stock INTEGER NOT NULL,
-            category_id INTEGER REFERENCES categories (id)
+            category_id INTEGER REFERENCES categories (id),
+            image TEXT
         )
         """
     )
@@ -62,6 +74,9 @@ def init_db():
         connection.execute(
             "ALTER TABLE products ADD COLUMN category_id INTEGER REFERENCES categories (id)"
         )
+
+    if "image" not in product_columns:
+        connection.execute("ALTER TABLE products ADD COLUMN image TEXT")
 
     connection.execute(
         """
@@ -212,6 +227,44 @@ def parse_category(connection, text):
     return False, None
 
 
+def detect_image_type(data):
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def read_image(file_storage):
+    if file_storage is None or file_storage.filename == "":
+        return True, None, None
+    data = file_storage.read()
+    extension = detect_image_type(data)
+    if extension is None:
+        return False, None, None
+    return True, data, extension
+
+
+def store_image(data, extension):
+    if data is None:
+        return None
+    filename = secrets.token_hex(16) + "." + extension
+    with open(os.path.join(UPLOAD_DIR, filename), "wb") as output:
+        output.write(data)
+    return filename
+
+
+def delete_image(filename):
+    if not filename:
+        return
+    try:
+        os.remove(os.path.join(UPLOAD_DIR, os.path.basename(filename)))
+    except FileNotFoundError:
+        pass
+
+
 def admin_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
@@ -234,7 +287,7 @@ def home():
         category_id = int(category_text)
 
     sql = (
-        "SELECT p.id, p.name, p.description, p.price_cents, p.stock, "
+        "SELECT p.id, p.name, p.description, p.price_cents, p.stock, p.image, "
         "c.name AS category_name "
         "FROM products p LEFT JOIN categories c ON c.id = p.category_id "
         "WHERE 1 = 1"
@@ -267,7 +320,7 @@ def home():
 def product_detail(product_id):
     connection = get_connection()
     product = connection.execute(
-        "SELECT p.id, p.name, p.description, p.price_cents, p.stock, "
+        "SELECT p.id, p.name, p.description, p.price_cents, p.stock, p.image, "
         "c.name AS category_name "
         "FROM products p LEFT JOIN categories c ON c.id = p.category_id "
         "WHERE p.id = ?",
@@ -513,6 +566,7 @@ def admin_products():
         category_ok, category_id = parse_category(
             connection, request.form.get("category", "")
         )
+        image_ok, image_data, image_extension = read_image(request.files.get("image"))
 
         if not name or not description:
             error = "Name and description are required."
@@ -522,11 +576,15 @@ def admin_products():
             error = "Stock must be a whole number."
         elif not category_ok:
             error = "Choose a valid category."
+        elif not image_ok:
+            error = "The image must be a JPEG, PNG, or WebP file."
         else:
+            image_name = store_image(image_data, image_extension)
             connection.execute(
-                "INSERT INTO products (name, description, price_cents, stock, category_id) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (name, description, price_cents, stock, category_id),
+                "INSERT INTO products "
+                "(name, description, price_cents, stock, category_id, image) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (name, description, price_cents, stock, category_id, image_name),
             )
             connection.commit()
             connection.close()
@@ -549,13 +607,12 @@ def admin_products():
         form=form,
     )
 
-
 @app.route("/admin/product/<int:product_id>", methods=["GET", "POST"])
 @admin_required
 def admin_edit_product(product_id):
     connection = get_connection()
     product = connection.execute(
-        "SELECT id, name, description, price_cents, stock, category_id "
+        "SELECT id, name, description, price_cents, stock, category_id, image "
         "FROM products WHERE id = ?",
         (product_id,),
     ).fetchone()
@@ -583,6 +640,7 @@ def admin_edit_product(product_id):
         price_cents = parse_price_to_cents(values["price"])
         stock = parse_stock(values["stock"])
         category_ok, category_id = parse_category(connection, values["category"])
+        image_ok, image_data, image_extension = read_image(request.files.get("image"))
 
         if not values["name"] or not values["description"]:
             error = "Name and description are required."
@@ -592,21 +650,27 @@ def admin_edit_product(product_id):
             error = "Stock must be a whole number."
         elif not category_ok:
             error = "Choose a valid category."
+        elif not image_ok:
+            error = "The image must be a JPEG, PNG, or WebP file."
         else:
+            new_image = store_image(image_data, image_extension)
             connection.execute(
                 "UPDATE products SET name = ?, description = ?, price_cents = ?, "
-                "stock = ?, category_id = ? WHERE id = ?",
+                "stock = ?, category_id = ?, image = ? WHERE id = ?",
                 (
                     values["name"],
                     values["description"],
                     price_cents,
                     stock,
                     category_id,
+                    new_image or product["image"],
                     product_id,
                 ),
             )
             connection.commit()
             connection.close()
+            if new_image:
+                delete_image(product["image"])
             return redirect(url_for("admin_products"))
 
     categories = connection.execute(
