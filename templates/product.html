@@ -6,6 +6,7 @@
     <p><a href="{{ url_for('home') }}">Back to products</a></p>
 
     <h2>{{ product["name"] }}</h2>
+    <p class="category">{{ product["category_name"] or "Uncategorized" }}</p>
     <p><strong>{{ product["price_cents"] | money }}</strong></p>
     <p>{{ product["description"] }}</p>
 

@@ -32,6 +32,37 @@ def get_connection():
 
 def init_db():
     connection = get_connection()
+
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS categories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE
+        )
+        """
+    )
+
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            price_cents INTEGER NOT NULL,
+            stock INTEGER NOT NULL,
+            category_id INTEGER REFERENCES categories (id)
+        )
+        """
+    )
+
+    product_columns = [
+        row["name"] for row in connection.execute("PRAGMA table_info(products)")
+    ]
+    if "category_id" not in product_columns:
+        connection.execute(
+            "ALTER TABLE products ADD COLUMN category_id INTEGER REFERENCES categories (id)"
+        )
+
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS users (
@@ -43,12 +74,14 @@ def init_db():
         """
     )
 
-    user_columns = [row["name"] for row in connection.execute("PRAGMA table_info(users)")]
+    user_columns = [
+        row["name"] for row in connection.execute("PRAGMA table_info(users)")
+    ]
     if "is_admin" not in user_columns:
         connection.execute(
             "ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0"
         )
-    
+
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS orders (
@@ -88,6 +121,27 @@ def init_db():
             "VALUES (?, ?, ?, ?)",
             sample_products,
         )
+
+    category_count = connection.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
+    if category_count == 0:
+        connection.executemany(
+            "INSERT INTO categories (name) VALUES (?)",
+            [("Stationery",), ("Bags",), ("Electronics",)],
+        )
+        assignments = [
+            ("Stationery", "Notebook"),
+            ("Stationery", "Ballpoint Pens (10 pack)"),
+            ("Bags", "Backpack"),
+            ("Electronics", "USB Flash Drive 32GB"),
+            ("Electronics", "Desk Lamp"),
+        ]
+        for category_name, product_name in assignments:
+            connection.execute(
+                "UPDATE products SET category_id = "
+                "(SELECT id FROM categories WHERE name = ?) "
+                "WHERE name = ? AND category_id IS NULL",
+                (category_name, product_name),
+            )
 
     connection.commit()
     connection.close()
@@ -161,26 +215,49 @@ def admin_required(view):
 @app.route("/")
 def home():
     query = request.args.get("q", "").strip()
-    connection = get_connection()
+    category_text = request.args.get("category", "")
+    category_id = None
+    if category_text.isascii() and category_text.isdigit() and len(category_text) <= 6:
+        category_id = int(category_text)
+
+    sql = (
+        "SELECT p.id, p.name, p.description, p.price_cents, p.stock, "
+        "c.name AS category_name "
+        "FROM products p LEFT JOIN categories c ON c.id = p.category_id "
+        "WHERE 1 = 1"
+    )
+    params = []
     if query:
-        products = connection.execute(
-            "SELECT id, name, description, price_cents, stock FROM products "
-            "WHERE name LIKE ? ORDER BY id",
-            ("%" + query + "%",),
-        ).fetchall()
-    else:
-        products = connection.execute(
-            "SELECT id, name, description, price_cents, stock FROM products ORDER BY id"
-        ).fetchall()
+        sql += " AND p.name LIKE ?"
+        params.append("%" + query + "%")
+    if category_id is not None:
+        sql += " AND p.category_id = ?"
+        params.append(category_id)
+    sql += " ORDER BY p.id"
+
+    connection = get_connection()
+    products = connection.execute(sql, params).fetchall()
+    categories = connection.execute(
+        "SELECT id, name FROM categories ORDER BY name"
+    ).fetchall()
     connection.close()
-    return render_template("index.html", products=products, query=query)
+    return render_template(
+        "index.html",
+        products=products,
+        categories=categories,
+        query=query,
+        selected_category=category_id,
+    )
 
 
 @app.route("/product/<int:product_id>")
 def product_detail(product_id):
     connection = get_connection()
     product = connection.execute(
-        "SELECT id, name, description, price_cents, stock FROM products WHERE id = ?",
+        "SELECT p.id, p.name, p.description, p.price_cents, p.stock, "
+        "c.name AS category_name "
+        "FROM products p LEFT JOIN categories c ON c.id = p.category_id "
+        "WHERE p.id = ?",
         (product_id,),
     ).fetchone()
     connection.close()
